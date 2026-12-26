@@ -288,3 +288,8 @@ data/frog_oas/
 
 # Private local error-mail settings and delivery status
 /config/error_mail/
+
+# Generated parser table, local template backups, and AI rescue worktrees
+yacctab.py
+config/oas1.json.blank-template-*
+.ai_rescue_worktrees/

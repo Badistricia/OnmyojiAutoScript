@@ -38,6 +38,23 @@ class ScriptTask(GeneralBattle, GameUi, SwitchSoul, AreaBossAssets):
         roi_front=(960, 100, 60, 40), roi_back=(960, 100, 60, 40),
         name='area_dismiss_preset',
     )
+    # 新版UI: 当前极地鬼星级以红色横幅文字显示(如"壹星"), 用 OCR 读取
+    O_AB_FLOOR_SELECTED = RuleOcr(
+        name='ab_floor_selected', mode='Full', method='Default',
+        roi=(385, 112, 150, 58), area=(385, 112, 150, 58), keyword='',
+    )
+    _AB_FLOOR_NAMES = {True: ('壹星', '一星'), False: ('拾星', '十星')}
+
+    def _selected_floor_matches(self, first: bool) -> bool:
+        """读取星级横幅文字, 判断当前是否已是目标星级(壹星/拾星)。"""
+        try:
+            self.screenshot()
+            text = self.O_AB_FLOOR_SELECTED.detect_text(self.device.image)
+        except Exception as exc:
+            logger.warning(f'Area Boss floor banner OCR failed: {type(exc).__name__}')
+            return False
+        text = re.sub(r'\s+', '', text if isinstance(text, str) else '')
+        return any(name in text for name in self._AB_FLOOR_NAMES[first])
 
     def _preset_selection_fallback(self, timed_out=False):
         """Keep the fielded team when a restricted encounter rejects a preset."""
@@ -744,6 +761,11 @@ class ScriptTask(GeneralBattle, GameUi, SwitchSoul, AreaBossAssets):
 
     def _switch_to_floor(self, target: RuleImage, first: bool) -> bool:
         """Select a visible star, then independently verify the closed title."""
+        # 新版UI: 星级改为横幅下拉显示当前选择; 已是目标星级时直接放行,
+        # 避免旧的"下拉列表"确认逻辑误判, 导致卡住不点最终挑战。
+        if self._selected_floor_matches(first):
+            logger.info(f'Area Boss floor already selected (banner OCR): {"one" if first else "ten"}')
+            return True
         from copy import copy
 
         def in_area(rule, area):
@@ -780,7 +802,9 @@ class ScriptTask(GeneralBattle, GameUi, SwitchSoul, AreaBossAssets):
             # Require two fresh title matches; visual glyph comparison handles
             # the different header styling without reinstating an OCR gate.
             menu_closed = not list_visible and self.appear(self.I_AB_CLOSE_RED)
-            confirmed = menu_closed and (self.appear(selected) or self._selected_star_visual_match(selected))
+            confirmed = menu_closed and (self._selected_floor_matches(first)
+                                         or self.appear(selected)
+                                         or self._selected_star_visual_match(selected))
             if confirmed:
                 stable += 1
                 if stable >= 2:

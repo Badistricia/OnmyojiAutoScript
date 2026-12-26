@@ -68,6 +68,11 @@
       "when_network_error": "restart",
       "home_client_clear": true
     },
+    "account_recovery": {
+      "enable": true,
+      "wait_time": "00 00:10:00",
+      "retry_times": 3
+    },
     "costume_config": {
       "costume_main_type": "costume_main",
       "costume_realm_type": "costume_realm_default",

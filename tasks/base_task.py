@@ -151,9 +151,11 @@ class BaseTask(GlobalGameAssets, CostumeBase):
         self._burst()
         from tasks.GlobalGame.autumn_popup import close_autumn_popup
         from tasks.GlobalGame.battle_reward_popup import close_soul_bonus_popup, close_pet_treasure_popup
+        from tasks.GlobalGame.seal_assist_popup import close_seal_assist_popup
         # Do not let task loops click controls behind a still-visible overlay.
         popup_timeout = Timer(8).start()
-        while close_autumn_popup(self) or close_soul_bonus_popup(self) or close_pet_treasure_popup(self):
+        while (close_autumn_popup(self) or close_soul_bonus_popup(self)
+               or close_pet_treasure_popup(self) or close_seal_assist_popup(self)):
             if popup_timeout.reached():
                 raise GameStuckError('Announcement popup did not close within 8 seconds')
             sleep(0.3)

@@ -55,6 +55,7 @@ class SoulBonusPopupTests(unittest.TestCase):
                  'GameStuckError': RuntimeError})['screenshot']
             task = SimpleNamespace(device=SimpleNamespace(screenshot=Mock(), image='ready'), _burst=Mock())
             with patch('tasks.GlobalGame.autumn_popup.close_autumn_popup', return_value=False), \
+                    patch('tasks.GlobalGame.seal_assist_popup.close_seal_assist_popup', return_value=False), \
                     patch.object(popup, 'close_pet_treasure_popup', return_value=False), \
                     patch.object(popup, 'close_soul_bonus_popup', side_effect=frames):
                 if should_raise:
@@ -91,6 +92,7 @@ class SoulBonusPopupTests(unittest.TestCase):
              'GameStuckError': RuntimeError})['screenshot']
         task = SimpleNamespace(device=SimpleNamespace(screenshot=Mock(), image='ready'), _burst=Mock())
         with patch('tasks.GlobalGame.autumn_popup.close_autumn_popup', return_value=False), \
+                patch('tasks.GlobalGame.seal_assist_popup.close_seal_assist_popup', return_value=False), \
                 patch.object(popup, 'close_soul_bonus_popup', side_effect=[True, False, False]), \
                 patch.object(popup, 'close_pet_treasure_popup', side_effect=[True, False]):
             self.assertEqual(method(task), 'ready')

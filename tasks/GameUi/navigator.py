@@ -525,11 +525,14 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
                 break
 
         # 町中入口图标可能因动画或皮肤变化无法通过模板识别。只有在
-        # 重新确认当前页仍为 town，且目标动作具有固定图标区域时，
+        # 重新确认当前页仍为 town/page_main，且目标动作具有固定图标区域时，
         # 才机械点击一次 roi_front 中心作为保底。
         if (
             not action_done
-            and source.key == "page_town"
+            and (
+                source.key == "page_town"
+                or (source.key == "page_main" and destination.key == "page_town")
+            )
             and isinstance(transition.action, (RuleImage, RuleGif))
             and self.confirm_page(source, skip_first_screenshot=False)
         ):

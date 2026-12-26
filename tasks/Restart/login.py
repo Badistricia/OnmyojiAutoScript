@@ -74,6 +74,11 @@ class LoginHandler(ChessBattleNavigationMixin, BaseTask, RestartAssets, GameUiAs
             if self.appear_then_click(self.I_CANCEL_BATTLE, interval=0.8):
                 logger.info('Cancel continue battle')
                 continue
+            # 新引擎版本更新提示：暂不更新
+            if self.appear(self.I_LOGIN_ENGINE_UPDATE_TITLE) \
+                    and self.appear_then_click(self.I_LOGIN_ENGINE_UPDATE_CANCEL, interval=1):
+                logger.info('Skip engine update prompt')
+                continue
             # 确认进入庭院(优化：先检测加成图标确认在庭院页面，再检测式神录图标)
             if self.appear(self.I_BUFF_1, interval=0.2):
                 # 加成图标存在，确认在庭院页面

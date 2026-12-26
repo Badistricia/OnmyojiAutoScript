@@ -118,7 +118,8 @@ def fake_script(device, task_error=None, task_callback=None):
                   (AccountLoggedInElsewhere, GameBugError, GameNotRunningError, GamePageUnknownError,
                    GameStuckError, GameTooManyClickError, RequestHumanTakeover, ScriptError, TaskEnd)}
     cls = isolated_class(ROOT / 'script.py', 'Script',
-                         {'_recover_account_session', '_get_next_task_with_recovery',
+                         {'_recover_account_session', '_wait_and_recover_account_session',
+                          '_get_next_task_with_recovery',
                           '_check_account_session_before_recovery', '_record_task_result',
                           '_stop_when_restart_disabled', '_start_game_normally',
                           'get_next_task', '_wait_goto_main', 'wait_until', 'run', 'loop'},
@@ -162,6 +163,7 @@ def fake_script(device, task_error=None, task_callback=None):
     script._try_acquire_queue_token = lambda: True
     script.exception_handler = lambda **kwargs: actions.append('exception_handler')
     script.save_error_log = lambda: actions.append('save_evidence')
+    script._notify_error_email = lambda *args, **kwargs: None
     script.logger, script.notifications, script.actions = logger, notifications, actions
     return script
 
@@ -475,6 +477,39 @@ class AccountSessionGuardTests(unittest.TestCase):
         script.config.should_reload = unexpected_poll
         self.assertFalse(script.wait_until(datetime.now() + timedelta(hours=3)))
         self.assertEqual(script.device.captures, 0)
+
+    def test_configured_takeover_waits_then_relogs_and_keeps_tasks(self):
+        script = fake_script(fake_device(message_frame()))
+        script.config.model.global_game = SimpleNamespace(account_recovery=SimpleNamespace(
+            enable=True, wait_time=timedelta(seconds=90), retry_times=3))
+        self.assertFalse(script.run('KekkaiUtilize'))
+        self.recovery_claim.assert_not_called()
+        self.assertEqual(script.device.sleeps, [90])
+        self.assertTrue(script._account_session_restart_pending)
+        self.assertEqual(script._account_session_retry, 1)
+        self.assertEqual(script.config.model.running_task, '')
+        self.assertEqual(len(script.notifications), 1)
+        self.assertEqual(script._get_next_task_with_recovery(), 'Restart')
+        self.assertEqual(script._get_next_task_with_recovery(), 'KekkaiUtilize')
+
+    def test_configured_takeover_stops_after_retry_limit(self):
+        script = fake_script(fake_device(message_frame()))
+        script.config.model.global_game = SimpleNamespace(account_recovery=SimpleNamespace(
+            enable=True, wait_time=timedelta(seconds=90), retry_times=1))
+        script._account_session_retry = 1
+        with self.assertRaises(SystemExit):
+            script.run('KekkaiUtilize')
+        self.assertEqual(script.device.sleeps, [])
+        self.assertFalse(script._account_session_restart_pending)
+        self.assertEqual(len(script.notifications), 1)
+
+    def test_disabled_configured_recovery_keeps_legacy_policy(self):
+        script = fake_script(fake_device(message_frame()))
+        script.config.model.global_game = SimpleNamespace(account_recovery=SimpleNamespace(
+            enable=False, wait_time=timedelta(seconds=90), retry_times=3))
+        self.assertFalse(script.run('KekkaiUtilize'))
+        self.recovery_claim.assert_called_once()
+        self.assertEqual(script.device.sleeps, [10])
 
 
 if __name__ == '__main__':

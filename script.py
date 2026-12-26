@@ -654,7 +654,58 @@ class Script:
             self.config.task_call('SoulsTidy')
             time.sleep(1)
 
+    def _wait_and_recover_account_session(self, command: str, error: AccountLoggedInElsewhere,
+                                          settings) -> bool:
+        """Wait the configured delay, then queue one relogin and keep pending tasks."""
+        limit = int(getattr(settings, 'retry_times', 0) or 0)
+        attempts = int(getattr(self, '_account_session_retry', 0))
+        if limit > 0 and attempts >= limit:
+            self._account_session_restart_pending = False
+            logger.critical(f'顶号自动重登已达上限 {limit} 次，停止账号；请确认是否仍被其他设备占用')
+            try:
+                self.save_error_log()
+            except Exception as save_error:
+                logger.warning(f'无法保存顶号证据：{type(save_error).__name__}')
+            try:
+                self.config.notifier.push(
+                    title=f'{self.config_name} 停止：顶号重登次数已达上限',
+                    content=f'已连续自动重登 {limit} 次仍被顶号，停止账号。请检查是否有其他设备正在使用该账号。'
+                )
+            except Exception as notify_error:
+                logger.warning(f'停止通知失败：{type(notify_error).__name__}')
+            exit(1)
+        wait_time = getattr(settings, 'wait_time', None)
+        wait_seconds = int(wait_time.total_seconds()) if isinstance(wait_time, timedelta) else 0
+        wait_seconds = max(0, wait_seconds)
+        self._account_session_retry = attempts + 1
+        attempt_text = f'第 {attempts + 1} 次' if limit <= 0 else f'第 {attempts + 1}/{limit} 次'
+        logger.critical(str(error))
+        logger.warning(f'检测到顶号：等待 {wait_seconds} 秒后自动重新登录（{attempt_text}），'
+                       '完成后继续未完成的任务')
+        self.config.model.running_task = ''
+        try:
+            self.save_error_log()
+        except Exception as save_error:
+            logger.warning(f'无法保存顶号证据：{type(save_error).__name__}')
+        try:
+            accepted = self.config.notifier.push(
+                title=f'{self.config_name} 自动重登：账号在其他设备登录',
+                content=f'检测到顶号，{wait_seconds} 秒后自动重新登录（{attempt_text}）并继续未完成任务。'
+            )
+            if not accepted:
+                logger.warning('顶号重登通知请求失败；继续自动重登')
+        except Exception as notify_error:
+            logger.warning(f'顶号重登通知失败：{type(notify_error).__name__}')
+        if wait_seconds > 0:
+            self.device.sleep(wait_seconds)
+        self._account_session_restart_pending = True
+        return False
+
     def _recover_account_session(self, command: str, error: AccountLoggedInElsewhere) -> bool:
+        global_game = getattr(self.config.model, 'global_game', None)
+        settings = getattr(global_game, 'account_recovery', None)
+        if settings is not None and getattr(settings, 'enable', False):
+            return self._wait_and_recover_account_session(command, error, settings)
         from module.device.account_session_recovery import claim_recovery
         allowed = False
         try:

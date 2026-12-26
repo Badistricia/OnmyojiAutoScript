@@ -35,6 +35,9 @@ class PopupTests(unittest.TestCase):
         popup_patch = patch('tasks.GlobalGame.battle_reward_popup.close_soul_bonus_popup', return_value=False)
         popup_patch.start()
         self.addCleanup(popup_patch.stop)
+        seal_patch = patch('tasks.GlobalGame.seal_assist_popup.close_seal_assist_popup', return_value=False)
+        seal_patch.start()
+        self.addCleanup(seal_patch.stop)
         clock = FakeClock(1)
         module = SimpleNamespace(close_autumn_popup=Mock(side_effect=frames))
         method = extract_methods(ROOT/'tasks/base_task.py', 'BaseTask', ('screenshot',),
