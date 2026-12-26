@@ -66,6 +66,9 @@ class Script:
         # 跨进程排队管理器（仅在 queue_mode=True 时初始化）
         self.instance_guard: InstanceGuard = None
         self.anti_ban_guard: AntiBanGuard = AntiBanGuard()
+        # 分级 AI 兜底自愈开关与最近错误现场记录
+        self.ai_rescue_enabled: bool = True
+        self._last_error_info = {}
 
     def _notify_error_email(self, task: str, error: Exception) -> None:
         # Independent, opt-in reporting; never controls recovery or Bark.
@@ -792,6 +795,27 @@ class Script:
             logger.warning(f'停止通知失败：{type(notify_error).__name__}')
         exit(1)
 
+    def _trigger_ai_rescue(self, command: str, error: Exception, error_dir=None, failure_count: int = 0) -> None:
+        """Level-2 isolated AI diagnosis & candidate patch generation via OpenCode CLI."""
+        if not getattr(self, 'ai_rescue_enabled', True):
+            return
+        if command in ('Restart', 'GameStart', 'GotoMain'):
+            return
+        try:
+            from module.ai_rescue import AIRescueEngine, RescueContext
+            ctx = RescueContext(
+                config_name=self.config_name,
+                task=command,
+                error_type=type(error).__name__,
+                error_message=str(error),
+                error_dir=error_dir,
+                failure_count=failure_count,
+            )
+            notifier = getattr(self.config, 'notifier', None)
+            AIRescueEngine().trigger(ctx, notifier=notifier)
+        except Exception as rescue_err:
+            logger.warning(f'[AIRescue] Hook failed safely: {type(rescue_err).__name__}: {rescue_err}')
+
     def _record_task_result(self, task: str, success: bool) -> None:
         """Use the same failure limit for scheduled work and idle takeovers."""
         if getattr(self, '_account_session_restart_pending', False):
@@ -799,6 +823,15 @@ class Script:
         failed = self.failure_record.get(task, 0)
         failed = 0 if success else failed + 1
         self.failure_record[task] = failed
+        if failed == 2:
+            info = getattr(self, '_last_error_info', {}).get(task) or {}
+            err = info.get('error') or RuntimeError(f'Task {task} failed {failed} consecutive times')
+            self._trigger_ai_rescue(
+                command=task,
+                error=err,
+                error_dir=info.get('error_dir'),
+                failure_count=failed,
+            )
         if failed >= 3:
             logger.critical(f"Task `{task}` failed 3 or more times.")
             logger.critical("Possible reason #1: You haven't used it correctly. "
@@ -950,7 +983,8 @@ class Script:
                 return False
             self._stop_when_restart_disabled(command, e)
             logger.error(e)
-            self.save_error_log()
+            error_dir = self.save_error_log()
+            self._last_error_info[command] = {'error': e, 'error_dir': error_dir}
             self.exception_handler(e=e, command=command)
             logger.warning(f'Game stuck, {self.device.package} will be restarted in 10 seconds')
             logger.warning('If you are playing by hand, please stop Alas')
@@ -964,7 +998,8 @@ class Script:
                 return False
             self._stop_when_restart_disabled(command, e)
             logger.warning(e)
-            self.save_error_log()
+            error_dir = self.save_error_log()
+            self._last_error_info[command] = {'error': e, 'error_dir': error_dir}
             self.exception_handler(e=e, command=command)
             logger.warning('An error has occurred in Azur Lane game client, Alas is unable to handle')
             logger.warning(f'Restarting {self.device.package} to fix it')
@@ -979,7 +1014,8 @@ class Script:
             logger.info('Game server may be under maintenance or network may be broken, check server status now')
             # 这个还不重要 留着坑填
             logger.critical('Game page unknown')
-            self.save_error_log()
+            error_dir = self.save_error_log()
+            self._last_error_info[command] = {'error': e, 'error_dir': error_dir}
             self.exception_handler(e=e, command=command)
             self.config.notifier.push(title=f'{I18n.trans_zh_cn(command)}{command}', content=f"<{self.config_name}> GamePageUnknownError")
             self.config.task_call('Restart')
@@ -988,7 +1024,9 @@ class Script:
         except ScriptError as e:
             self._notify_error_email(command, e)
             logger.critical(e)
+            error_dir = self.save_error_log()
             self.exception_handler(e=e, command=command)
+            self._trigger_ai_rescue(command=command, error=e, error_dir=error_dir, failure_count=self.failure_record.get(command, 0) + 1)
             logger.critical('This is likely to be a mistake of developers, but sometimes just random issues')
             self.config.notifier.push(title=f'{I18n.trans_zh_cn(command)}{command}', content=f"<{self.config_name}> ScriptError")
             exit(1)
@@ -1006,7 +1044,8 @@ class Script:
             self._notify_error_email(command, e)
             logger.exception(e)
             self.exception_handler(e=e, command=command)
-            self.save_error_log()
+            error_dir = self.save_error_log()
+            self._trigger_ai_rescue(command=command, error=e, error_dir=error_dir, failure_count=self.failure_record.get(command, 0) + 1)
             self.config.notifier.push(title=f'{I18n.trans_zh_cn(command)}{command}', content=f"<{self.config_name}> Exception occured")
             exit(1)
         finally:

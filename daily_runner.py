@@ -14,7 +14,8 @@ from typing import Dict, List, Optional, Tuple
 import inflection
 
 from module.base.decorator import del_cached_property
-from module.config.config import Config
+from module.config.config import Config, Function
+from module.config.utils import convert_to_underscore
 from module.device.idle_shutdown import stop_idle_emulator
 from module.logger import logger
 from module.ocr.rpc import ensure_ocr_server_started
@@ -135,6 +136,36 @@ def collect_due_tasks(config: Config, now: Optional[datetime] = None, only_tasks
     return due
 
 
+def _bind_current_task(script: Script, task_cmd: str) -> None:
+    """Bind script.config.task and running_task so OAS BaseTask task-name guards match."""
+    task_key = convert_to_underscore(task_cmd)
+    task_obj = getattr(getattr(script.config, 'model', None), task_key, None)
+    if task_obj is not None and hasattr(task_obj, 'dict'):
+        script.config.task = Function(task_key, task_obj.dict())
+        script.config.model.running_task = task_cmd
+
+
+def _execute_single_task(script: Script, task_cmd: str) -> Dict:
+    t0 = time.monotonic()
+    logger.hr(f'Batch Task: {task_cmd}', level=1)
+    script.device.stuck_record_clear()
+    script.device.click_record_clear()
+    _bind_current_task(script, task_cmd)
+    ok = False
+    error_msg = None
+    try:
+        ok = bool(script.run(task_cmd))
+    except SystemExit as exc:
+        ok = exc.code in (0, None)
+        error_msg = f'SystemExit({exc.code})'
+    except Exception as exc:
+        ok = False
+        error_msg = f'{type(exc).__name__}: {exc}'
+    finally:
+        if hasattr(getattr(script.config, 'model', None), 'running_task'):
+            script.config.model.running_task = ''
+    elapsed = round(time.monotonic() - t0, 2)
+    return {'task': task_cmd, 'success': ok, 'elapsed_s': elapsed, 'error': error_msg}
 def save_run_summary(summary: Dict, output_dir: Path = Path('log/daily_runs')) -> Path:
     output_dir.mkdir(parents=True, exist_ok=True)
     ts = datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
@@ -201,23 +232,9 @@ def run_daily_batch(
         if only_tasks:
             queue = list(due_tasks)
             for task_cmd in queue:
-                t0 = time.monotonic()
-                logger.hr(f'Batch Task: {task_cmd}', level=1)
-                script.device.stuck_record_clear()
-                script.device.click_record_clear()
-                ok = False
-                error_msg = None
-                try:
-                    ok = bool(script.run(task_cmd))
-                except SystemExit as exc:
-                    ok = exc.code in (0, None)
-                    error_msg = f'SystemExit({exc.code})'
-                except Exception as exc:
-                    ok = False
-                    error_msg = f'{type(exc).__name__}: {exc}'
-                elapsed = round(time.monotonic() - t0, 2)
-                results.append({'task': task_cmd, 'success': ok, 'elapsed_s': elapsed, 'error': error_msg})
-                if not ok:
+                rec = _execute_single_task(script, task_cmd)
+                results.append(rec)
+                if not rec['success']:
                     has_failure = True
                 del_cached_property(script, 'config')
         else:
@@ -238,23 +255,9 @@ def run_daily_batch(
                     break
 
                 executed_once.add(next_cmd)
-                t0 = time.monotonic()
-                logger.hr(f'Batch Task: {next_cmd}', level=1)
-                script.device.stuck_record_clear()
-                script.device.click_record_clear()
-                ok = False
-                error_msg = None
-                try:
-                    ok = bool(script.run(next_cmd))
-                except SystemExit as exc:
-                    ok = exc.code in (0, None)
-                    error_msg = f'SystemExit({exc.code})'
-                except Exception as exc:
-                    ok = False
-                    error_msg = f'{type(exc).__name__}: {exc}'
-                elapsed = round(time.monotonic() - t0, 2)
-                results.append({'task': next_cmd, 'success': ok, 'elapsed_s': elapsed, 'error': error_msg})
-                if not ok:
+                rec = _execute_single_task(script, next_cmd)
+                results.append(rec)
+                if not rec['success']:
                     has_failure = True
                 del_cached_property(script, 'config')
     finally:
