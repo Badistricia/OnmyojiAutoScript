@@ -133,6 +133,8 @@ class Script:
         """
         Save last 60 screenshots in ./log/error/<timestamp>
         Save logs to ./log/error/<timestamp>/log.txt
+        Returns:
+            Optional[Path]: Saved error directory path, or None if disabled.
         """
         from module.base.utils import save_image
         from module.handler.sensitive_info import (handle_sensitive_image,
@@ -171,6 +173,8 @@ class Script:
                 lines = handle_sensitive_logs(lines)
             with open(f'{folder}/log.txt', 'w', encoding='utf-8') as f:
                 f.writelines(lines)
+            return Path(folder).resolve()
+        return None
 
     def init_server(self, port: int) -> int:
         """
@@ -831,12 +835,13 @@ class Script:
         settings = self.config.script.device
         if settings.emulatorinfo_type != 'MuMuPlayer12':
             return
-        # This status protocol is verified for the modern Android 12 launcher.
+        # This status protocol is verified for modern Android 12/15 MuMu launchers.
         path = Path(settings.emulatorinfo_path)
-        match = re.fullmatch(r'MuMuPlayer(?:Global)?-12\.0-(\d+)', settings.emulatorinfo_name)
+        match = re.fullmatch(r'MuMuPlayer(?:Global)?-(12|15)\.0-(\d+)', settings.emulatorinfo_name)
         if path.name.lower() != 'mumunxmain.exe' or match is None:
             return
-        index = str(int(match.group(1)))
+        expected_version = f'{match.group(1)}.0'
+        index = str(int(match.group(2)))
         import subprocess
         try:
             result = subprocess.run(
@@ -847,7 +852,7 @@ class Script:
             status = json.loads(result.stdout.decode('utf-8-sig'))
             if (not isinstance(status, dict)
                     or str(status.get('index')) != index
-                    or status.get('android_version') != '12.0'
+                    or status.get('android_version') != expected_version
                     or type(status.get('error_code')) is not int
                     or status['error_code'] != 0
                     or type(status.get('is_process_started')) is not bool
