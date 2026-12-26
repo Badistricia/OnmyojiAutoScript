@@ -109,7 +109,7 @@ class ScriptTask(GeneralBattle, GameUi, SwitchSoul, RyouToppaAssets):
                 if self.appear_then_click(self.I_RYOU_TOPPA, interval=1):
                     continue
             # 攻破阴阳寮，说明寮突已开，则退出
-            elif self.appear(self.I_SUCCESS_PENETRATION, threshold=0.8):
+            elif self.appear(self.I_SUCCESS_PENETRATION, threshold=0.8) or self.appear(self.I_SUCCESS_PENETRATION_NEW, threshold=0.8):
                 ryou_toppa_start_flag = True
                 ryou_toppa_success_penetration = True
                 break
