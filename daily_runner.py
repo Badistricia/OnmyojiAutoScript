@@ -120,7 +120,61 @@ def shutdown_mumu(config: Config, script: Optional[Script] = None) -> bool:
     return bool(stop_idle_emulator(config, logger))
 
 
-def collect_due_tasks(config: Config, now: Optional[datetime] = None, only_tasks: Optional[List[str]] = None) -> List[str]:
+def check_task_time_window(task_cmd: str, config: Optional[Config] = None, now: Optional[datetime] = None) -> Tuple[bool, str]:
+    """
+    Pre-check well-known weekday/time-of-day availability windows so batch runs
+    avoid cold-booting the emulator for closed time-gated activities.
+    Returns (is_open, reason).
+    """
+    current = now or datetime.now()
+    weekday = current.weekday()  # 0=Mon .. 6=Sun
+    hour = current.hour
+
+    if task_cmd == 'AreaBoss':
+        if hour < 7:
+            return False, '地域鬼王 00:00-07:00 休战（07:00 后开放）'
+        return True, '每日 07:00-24:00 开放'
+
+    if task_cmd == 'RyouToppa':
+        if hour < 5:
+            return False, '寮突破 00:00-05:00 未刷新（05:00 后开放）'
+        return True, '每日 05:00-24:00 开放'
+
+    if task_cmd == 'DemonEncounter':
+        if hour < 17 or hour >= 22:
+            return False, '逢魔之时 17:00-22:00 开放'
+        return True, '每日 17:00-22:00 开放'
+
+    if task_cmd == 'Hunt':
+        if weekday <= 3:
+            if hour < 19 or hour >= 21:
+                return False, '周一~四麒麟 19:00-21:00 开放'
+            return True, '麒麟日 19:00-21:00 开放'
+        if hour < 19 or hour >= 23:
+            return False, '周五~日阴界之门 19:00-23:00 开放'
+        return True, '阴界之门日 19:00-23:00 开放'
+
+    if task_cmd == 'Dokan':
+        mon_to_thu = True
+        if config is not None:
+            dokan_cfg = getattr(getattr(config, 'dokan', None), 'dokan_config', None)
+            if dokan_cfg is not None:
+                mon_to_thu = bool(getattr(dokan_cfg, 'monday_to_thursday', True))
+        if mon_to_thu and weekday >= 4:
+            return False, '道馆已配置仅周一~四开放'
+        if hour < 19 or hour >= 23:
+            return False, '道馆 19:00-23:00 开放'
+        return True, '道馆开放时段内'
+
+    return True, '全天开放'
+
+
+def collect_due_tasks(
+    config: Config,
+    now: Optional[datetime] = None,
+    only_tasks: Optional[List[str]] = None,
+    respect_windows: bool = True,
+) -> List[str]:
     """Return task commands to execute in priority order."""
     if only_tasks:
         return [inflection.camelize(t.strip()) for t in only_tasks if t.strip()]
@@ -132,6 +186,11 @@ def collect_due_tasks(config: Config, now: Optional[datetime] = None, only_tasks
         if func.command == 'Restart':
             continue
         if func.enable and func.next_run <= now:
+            if respect_windows:
+                is_open, reason = check_task_time_window(func.command, config=config, now=now)
+                if not is_open:
+                    logger.info(f'Skip `{func.command}` outside active window: {reason}')
+                    continue
             due.append(func.command)
     return due
 
@@ -198,6 +257,13 @@ def run_daily_batch(
             _, index = parse_mumu_instance(config.script.device.emulatorinfo_name)
             manager = get_mumu_manager_path(config.script.device.emulatorinfo_path)
             mumu_state = query_mumu_info(manager, index)
+        all_due_raw = collect_due_tasks(config, now=started_at, only_tasks=only_tasks, respect_windows=False)
+        skipped_by_window = {}
+        if not only_tasks:
+            for cmd in all_due_raw:
+                is_open, reason = check_task_time_window(cmd, config=config, now=started_at)
+                if not is_open:
+                    skipped_by_window[cmd] = reason
         print(json.dumps({
             'config_name': config_name,
             'dry_run': True,
@@ -208,6 +274,7 @@ def run_daily_batch(
                 'live_info': mumu_state,
             },
             'planned_tasks': due_tasks,
+            'skipped_by_window': skipped_by_window,
         }, ensure_ascii=False, indent=2))
         return 0
 

@@ -105,8 +105,51 @@ class TestDailyRunner(unittest.TestCase):
 
         self.assertEqual(rc, 0)
         called_cmds = [c.args[0] for c in fake_script.run.call_args_list]
-        self.assertEqual(called_cmds, ['GameStart', 'CourtyardAffairs', 'AreaBoss'])
+        assert_expected = ['GameStart', 'CourtyardAffairs', 'AreaBoss']
+        self.assertEqual(called_cmds, assert_expected)
         mock_shutdown.assert_called_once()
+
+    def test_area_boss_defers_during_0_to_7_am(self):
+        from module.exception import TaskEnd
+        from tasks.AreaBoss.script_task import ScriptTask as AreaBossTask
+
+        task = AreaBossTask.__new__(AreaBossTask)
+        task.set_next_run = mock.MagicMock()
+
+        # 00:57 -> must defer to 07:05 same day and raise TaskEnd
+        with self.assertRaises(TaskEnd):
+            task._defer_if_closed(now=datetime(2026, 12, 27, 0, 57, 0))
+        task.set_next_run.assert_called_once()
+        self.assertEqual(
+            task.set_next_run.call_args.kwargs['target'],
+            datetime(2026, 12, 27, 7, 5, 0),
+        )
+
+        # 07:00 and 20:15 -> allowed
+        task.set_next_run.reset_mock()
+        task._defer_if_closed(now=datetime(2026, 12, 27, 7, 0, 0))
+        task._defer_if_closed(now=datetime(2026, 12, 27, 20, 15, 0))
+        task.set_next_run.assert_not_called()
+
+    def test_check_task_time_window_weekday_and_hours(self):
+        # Monday 2026-12-28 00:50: AreaBoss closed, Hunt closed, Dokan closed
+        mon_night = datetime(2026, 12, 28, 0, 50, 0)
+        self.assertFalse(daily_runner.check_task_time_window('AreaBoss', now=mon_night)[0])
+        self.assertFalse(daily_runner.check_task_time_window('RyouToppa', now=mon_night)[0])
+        self.assertFalse(daily_runner.check_task_time_window('Hunt', now=mon_night)[0])
+        self.assertFalse(daily_runner.check_task_time_window('Dokan', now=mon_night)[0])
+
+        # Monday 2026-12-28 20:00: AreaBoss open, Kirin Hunt open, Dokan open, DemonEncounter open
+        mon_evening = datetime(2026, 12, 28, 20, 0, 0)
+        self.assertTrue(daily_runner.check_task_time_window('AreaBoss', now=mon_evening)[0])
+        self.assertTrue(daily_runner.check_task_time_window('Hunt', now=mon_evening)[0])
+        self.assertTrue(daily_runner.check_task_time_window('Dokan', now=mon_evening)[0])
+        self.assertTrue(daily_runner.check_task_time_window('DemonEncounter', now=mon_evening)[0])
+
+        # Sunday 2026-12-27 21:30: Kirin would be closed, but Sunday Netherworld Hunt (19-23) is OPEN; Dokan (mon-thu) CLOSED
+        sun_late = datetime(2026, 12, 27, 21, 30, 0)
+        self.assertTrue(daily_runner.check_task_time_window('Hunt', now=sun_late)[0])
+        self.assertFalse(daily_runner.check_task_time_window('Dokan', now=sun_late)[0])
 
 
 if __name__ == '__main__':

@@ -283,11 +283,30 @@ class ScriptTask(GeneralBattle, GameUi, SwitchSoul, AreaBossAssets):
             time.sleep(0.6)
         return results
 
+    def _defer_if_closed(self, now: datetime = None) -> None:
+        """地域鬼王每日 00:00-07:00 休战不可挑战，直接推迟至当日 07:05，避免空跑或误标完成。"""
+        current = now or datetime.now()
+        if 0 <= current.hour < 7:
+            target = current.replace(hour=7, minute=5, second=0, microsecond=0)
+            logger.info(
+                f'AreaBoss is closed during 00:00-07:00 (now={current.strftime("%H:%M")}); '
+                f'deferring to {target.strftime("%Y-%m-%d %H:%M:%S")}'
+            )
+            self.set_next_run(
+                task='AreaBoss',
+                success=False,
+                finish=False,
+                server=False,
+                target=target,
+            )
+            raise TaskEnd
+
     def run(self) -> bool:
         """
         运行脚本
         :return:
         """
+        self._defer_if_closed()
         # 直接手动关闭这个锁定阵容的设置
         self.config.area_boss.general_battle.lock_team_enable = False
         con = self.config.area_boss.boss
