@@ -154,7 +154,8 @@ def _execute_single_task(script: Script, task_cmd: str) -> Dict:
     ok = False
     error_msg = None
     try:
-        ok = bool(script.run(task_cmd))
+        res = script.run(task_cmd)
+        ok = res is not False
     except SystemExit as exc:
         ok = exc.code in (0, None)
         error_msg = f'SystemExit({exc.code})'
