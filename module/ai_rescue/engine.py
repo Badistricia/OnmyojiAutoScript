@@ -93,13 +93,21 @@ class AIRescueEngine:
 """
 
     def _run_opencode_cli(self, worktree_dir: Path, cli_path: Path, prompt_path: Path) -> subprocess.CompletedProcess:
-        cmd = (
-            f'cd /d "{worktree_dir}" && '
-            f'"{cli_path}" run --archived --auto -m {self.policy.model} '
-            f'-f "{prompt_path}" "按附件要求完成异常诊断与候选修复，输出分类标记和简洁中文报告。" < NUL'
-        )
+        args = [
+            str(cli_path),
+            'run',
+            '--archived',
+            '--auto',
+            '-m',
+            self.policy.model,
+            '-f',
+            str(prompt_path),
+            '按附件要求完成异常诊断与候选修复，输出分类标记和简洁中文报告。',
+        ]
         return subprocess.run(
-            ['cmd', '/c', cmd],
+            args,
+            cwd=str(worktree_dir),
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             encoding='utf-8',
