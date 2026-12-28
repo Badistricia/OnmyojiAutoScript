@@ -151,6 +151,16 @@ class TestDailyRunner(unittest.TestCase):
         self.assertTrue(daily_runner.check_task_time_window('Hunt', now=sun_late)[0])
         self.assertFalse(daily_runner.check_task_time_window('Dokan', now=sun_late)[0])
 
+    def test_sanitize_windows_tz_clears_iana_tz(self):
+        import os
+        import sys
+        if sys.platform != 'win32':
+            return
+        os.environ['TZ'] = 'Asia/Shanghai'
+        cleared = daily_runner.sanitize_windows_tz()
+        self.assertTrue(cleared)
+        self.assertNotIn('TZ', os.environ)
+
 
 if __name__ == '__main__':
     unittest.main()

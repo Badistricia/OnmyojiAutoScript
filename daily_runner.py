@@ -1,11 +1,35 @@
 # This Python file uses the following encoding: utf-8
 """One-shot daily batch runner for OnmyojiAutoScript (MuMu12 auto-start + auto-shutdown)."""
 
+import ctypes
+import os
+import sys
+
+
+def sanitize_windows_tz() -> bool:
+    """Clear IANA TZ env (e.g. 'Asia/Shanghai') on Windows where MSVC ucrtbase falls back to UTC."""
+    if sys.platform != 'win32':
+        return False
+    tz_val = os.environ.get('TZ', '')
+    if not tz_val or '/' not in tz_val:
+        return False
+    os.environ.pop('TZ', None)
+    try:
+        ucrt = ctypes.CDLL('ucrtbase')
+        ucrt._putenv(b'TZ=')
+        ucrt._tzset()
+    except Exception:
+        pass
+    return True
+
+
+sanitize_windows_tz()
+
+
 import argparse
 import json
 import re
 import subprocess
-import sys
 import time
 from datetime import datetime
 from pathlib import Path
