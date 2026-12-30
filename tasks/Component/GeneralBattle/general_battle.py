@@ -407,6 +407,84 @@ class GeneralBattle(BattleWait, GeneralBuff):
                 attempts += 1
         raise GameStuckError(f'Preset team {team} selection not confirmed; refusing deployment')
 
+    def _select_scrolled_preset_group(self, preset_group: int, unselected_color, color_size, selection_interrupted):
+        """Scroll left-side battle preset group list to select groups beyond slot 7."""
+        from module.atom.click import RuleClick
+        from module.atom.ocr import RuleOcr
+
+        group_ocr = RuleOcr(
+            roi=(25, 225, 145, 470),
+            area=(25, 225, 145, 470),
+            mode="Full",
+            method="Default",
+            keyword="",
+            name="battle_preset_group_ocr",
+        )
+        seen_groups: list[str] = []
+        last_visible: list[str] = []
+        target_box = None
+
+        for step in range(8):
+            self.screenshot()
+            if selection_interrupted():
+                return None
+            results = group_ocr.detect_and_ocr(self.device.image)
+            # Sort visible group labels top-to-bottom
+            results = sorted(results, key=lambda r: r.box[0][1])
+            visible = [r.ocr_text.strip() for r in results if r.ocr_text and r.ocr_text.strip()]
+            for name in visible:
+                if name not in seen_groups:
+                    seen_groups.append(name)
+            logger.info(f'Battle preset groups seen ({len(seen_groups)}): {seen_groups}')
+
+            if len(seen_groups) >= preset_group:
+                target_name = seen_groups[preset_group - 1]
+                for r in results:
+                    if r.ocr_text and r.ocr_text.strip() == target_name:
+                        target_box = r.box
+                        break
+                if target_box is not None:
+                    break
+            if step > 0 and visible == last_visible:
+                # Reached bottom of list; fall back to last visible item
+                if results:
+                    target_box = results[-1].box
+                break
+            last_visible = visible
+            self.device.swipe((80, 580), (80, 260))
+            sleep(0.8)
+
+        if target_box is not None:
+            ys = [p[1] for p in target_box]
+            cy = int((min(ys) + max(ys)) / 2)
+            roi_y = max(230, min(640, cy - color_size[1] // 2))
+            click_target = RuleClick(
+                roi_front=(35, roi_y, color_size[0], color_size[1]),
+                roi_back=(35, roi_y, color_size[0], color_size[1]),
+                name=f"preset_group_{preset_group}",
+            )
+        else:
+            click_target = self.C_PRESET_GROUP_7
+
+        select_timer = Timer(8).start()
+        while True:
+            self.screenshot()
+            if selection_interrupted():
+                return None
+            color_tmp = get_color(
+                self.device.image,
+                (
+                    click_target.roi_back[0],
+                    click_target.roi_back[1],
+                    click_target.roi_back[0] + color_size[0],
+                    click_target.roi_back[1] + color_size[1],
+                ),
+            )
+            if color_similar(color_tmp, unselected_color) and not select_timer.reached():
+                self.click(click_target, interval=0.3)
+                continue
+            break
+
     def switch_preset_team(self, enable: bool = False, preset_group: int = 1, preset_team: int = 1):
         """
         切换预设的队伍， 要求是在不锁定队伍时的情况下
@@ -464,25 +542,28 @@ class GeneralBattle(BattleWait, GeneralBuff):
             return color_3
 
         # 选择预设组
-        tmp = self.__getattribute__("C_PRESET_GROUP_" + str(preset_group))
-        if tmp is None:
-            tmp = self.C_PRESET_GROUP_1
         color_size = [self.C_PRESET_GROUP_1.roi_back[2],
                       self.C_PRESET_GROUP_1.roi_back[3]]
         # unselected_color = get_unselect_color(self.C_PRESET_GROUP_1, self.C_PRESET_GROUP_2, self.C_PRESET_GROUP_3, size=color_size)
         # 考虑到有些预设组没有预设，所以这里取一个比较固定的颜色
         unselected_color = (224.9, 208.3, 187.4)
-        while True:
-            self.screenshot()
-            if selection_interrupted():
-                return None
-            color_tmp = get_color(self.device.image,
-                                  (tmp.roi_back[0], tmp.roi_back[1], tmp.roi_back[0] + color_size[0],
-                                   tmp.roi_back[1] + color_size[1]))
-            if color_similar(color_tmp, unselected_color):
-                self.click(tmp, interval=0.2)
-                continue
-            break
+        if preset_group > 7:
+            self._select_scrolled_preset_group(preset_group, unselected_color, color_size, selection_interrupted)
+        else:
+            tmp = self.__getattribute__("C_PRESET_GROUP_" + str(preset_group))
+            if tmp is None:
+                tmp = self.C_PRESET_GROUP_1
+            while True:
+                self.screenshot()
+                if selection_interrupted():
+                    return None
+                color_tmp = get_color(self.device.image,
+                                      (tmp.roi_back[0], tmp.roi_back[1], tmp.roi_back[0] + color_size[0],
+                                       tmp.roi_back[1] + color_size[1]))
+                if color_similar(color_tmp, unselected_color):
+                    self.click(tmp, interval=0.2)
+                    continue
+                break
 
         logger.info("Select preset group")
 

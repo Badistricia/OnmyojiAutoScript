@@ -206,9 +206,12 @@ def collect_due_tasks(
     now = now or datetime.now()
     config.update_scheduler()
     due: List[str] = []
+    courtyard_enabled = False
     for func in config.pending_task:
         if func.command == 'Restart':
             continue
+        if func.command == 'CourtyardAffairs' and func.enable:
+            courtyard_enabled = True
         if func.enable and func.next_run <= now:
             if respect_windows:
                 is_open, reason = check_task_time_window(func.command, config=config, now=now)
@@ -216,6 +219,15 @@ def collect_due_tasks(
                     logger.info(f'Skip `{func.command}` outside active window: {reason}')
                     continue
             due.append(func.command)
+    # Also check waiting_task for CourtyardAffairs during evening batch (17:00-23:00)
+    # so evening courtyard rewards are collected even if next_run is set to next morning.
+    if not courtyard_enabled:
+        for func in getattr(config, 'waiting_task', []):
+            if func.command == 'CourtyardAffairs' and func.enable:
+                courtyard_enabled = True
+                break
+    if courtyard_enabled and 17 <= now.hour < 23 and 'CourtyardAffairs' not in due:
+        due.insert(0, 'CourtyardAffairs')
     return due
 
 
@@ -351,6 +363,14 @@ def run_daily_batch(
                 results.append(rec)
                 if not rec['success']:
                     has_failure = True
+                    # Recover game back to main courtyard so a stuck task (e.g. Dokan)
+                    # does not leave an unknown screen that breaks subsequent tasks (e.g. Hunt).
+                    logger.warning(f'Task `{next_cmd}` failed; running Restart to recover UI before next task.')
+                    try:
+                        _bind_current_task(script, 'Restart')
+                        script.run('Restart')
+                    except Exception as restart_exc:
+                        logger.warning(f'Recovery Restart failed: {type(restart_exc).__name__}: {restart_exc}')
                 del_cached_property(script, 'config')
     finally:
         summary = {

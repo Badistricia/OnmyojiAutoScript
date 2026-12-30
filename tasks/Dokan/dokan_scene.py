@@ -56,6 +56,18 @@ class DokanScene(Enum):
 
 
 class DokanSceneDetector(DokanAssets, BaseTask, GeneralBattleAssets):
+    def _is_dokan_challenge_button_disabled(self) -> bool:
+        """Detect greyed-out challenge button during pre-battle gathering countdown."""
+        image = getattr(getattr(self, 'device', None), 'image', None)
+        if image is None or getattr(image, 'ndim', 0) != 3:
+            return False
+        import cv2
+        roi = image[540:670, 1110:1240]
+        if roi.size == 0:
+            return False
+        hsv = cv2.cvtColor(roi, cv2.COLOR_RGB2HSV)
+        return float(hsv[:, :, 1].mean()) < 18.0
+
     def get_current_scene(self, reuse_screenshot: bool = True) -> tuple[bool, DokanScene]:
         """
         检测当前场景
@@ -103,6 +115,8 @@ class DokanSceneDetector(DokanAssets, BaseTask, GeneralBattleAssets):
 
         # 状态：检查右下角有没有挑战？通常是失败了，并退出来到集结界面，可重新开始点击右下角挑战进入战斗
         if self.appear(self.I_RYOU_DOKAN_START_CHALLENGE):
+            if self._is_dokan_challenge_button_disabled():
+                return True, DokanScene.RYOU_DOKAN_SCENE_GATHERING
             return True, DokanScene.RYOU_DOKAN_SCENE_START_CHALLENGE
 
         # 状态：进入战斗，待开始

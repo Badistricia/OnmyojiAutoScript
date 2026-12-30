@@ -154,6 +154,53 @@ class TestAIRescue(unittest.TestCase):
         script._trigger_ai_rescue.assert_called_once()
         self.assertEqual(script._trigger_ai_rescue.call_args.kwargs['failure_count'], 2)
 
+    def test_timeout_writes_report_and_prompt_includes_absolute_python(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp).resolve()
+            _init_temp_git_repo(repo)
+            fake_cli = repo / 'fake_opencode.exe'
+            fake_cli.write_text('', encoding='utf-8')
+            policy = RescuePolicy(
+                enable=True,
+                opencode_cli=str(fake_cli),
+                timeout_seconds=15,
+                worktree_root=Path('.ai_rescue_worktrees'),
+                report_root=Path('log/ai_rescue'),
+            )
+            engine = AIRescueEngine(repo_root=repo, policy=policy)
+            ctx = RescueContext(
+                config_name='oas1',
+                task='Dokan',
+                error_type='GameStuckError',
+                error_message='Wait too long',
+                log_tail='stuck in page_guild',
+                failure_count=2,
+            )
+            prompt = engine.build_prompt(ctx)
+            self.assertIn(str(repo / 'toolkit' / 'python.exe'), prompt)
+            self.assertIn(str(repo / 'config' / 'oas1.json'), prompt)
+
+            def fake_timeout(worktree_dir, cli_path, prompt_path):
+                raise subprocess.TimeoutExpired(
+                    cmd=[str(cli_path)],
+                    timeout=15,
+                    output='CATEGORY: asset_mismatch\npartial diagnosis text',
+                    stderr='stderr tail',
+                )
+
+            notifier = mock.MagicMock()
+            with mock.patch.object(engine, '_run_opencode_cli', side_effect=fake_timeout):
+                res = engine.trigger(ctx, notifier=notifier)
+
+            self.assertEqual(res.status, 'timeout')
+            self.assertEqual(res.category, 'asset_mismatch')
+            self.assertIsNotNone(res.report_path)
+            self.assertTrue(res.report_path.exists())
+            text = res.report_path.read_text(encoding='utf-8')
+            self.assertIn('partial diagnosis text', text)
+            self.assertIn('stderr tail', text)
+            notifier.push.assert_called_once()
+
 
 if __name__ == '__main__':
     unittest.main()

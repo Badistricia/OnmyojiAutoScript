@@ -161,6 +161,20 @@ class TestDailyRunner(unittest.TestCase):
         self.assertTrue(cleared)
         self.assertNotIn('TZ', os.environ)
 
+    def test_evening_batch_always_includes_courtyard_affairs(self):
+        now = datetime(2026, 12, 30, 19, 10, 0)
+        fake_cfg = types.SimpleNamespace(
+            pending_task=[
+                types.SimpleNamespace(command='DemonEncounter', enable=True, next_run=datetime(2026, 12, 30, 17, 0, 0)),
+            ],
+            waiting_task=[
+                types.SimpleNamespace(command='CourtyardAffairs', enable=True, next_run=datetime(2026, 12, 31, 9, 0, 0)),
+            ],
+            update_scheduler=lambda: None,
+        )
+        due = daily_runner.collect_due_tasks(fake_cfg, now=now)
+        self.assertEqual(due, ['CourtyardAffairs', 'DemonEncounter'])
+
 
 if __name__ == '__main__':
     unittest.main()

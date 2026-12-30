@@ -4,7 +4,7 @@ from typing import List, Optional
 
 
 DEFAULT_OPENCODE_CLI = r'C:\Users\Badistricia\AppData\Local\Programs\ai.opencode.desktop\opencode-cli.exe'
-DEFAULT_OPENCODE_MODEL = 'opencode-go/deepseek-v4.1-flash#high'
+DEFAULT_OPENCODE_MODEL = 'opencode-go/deepseek-v4.1-flash'
 
 
 @dataclass
