@@ -175,6 +175,45 @@ class TestDailyRunner(unittest.TestCase):
         due = daily_runner.collect_due_tasks(fake_cfg, now=now)
         self.assertEqual(due, ['CourtyardAffairs', 'DemonEncounter'])
 
+    def test_area_boss_restrictive_condition_detection(self):
+        from tasks.AreaBoss.script_task import ScriptTask as AreaBossTask
+
+        self.assertIsNotNone(AreaBossTask._detect_restrictive_condition_text(['特殊条件', '至少上阵3个SR式神']))
+        self.assertIsNotNone(AreaBossTask._detect_restrictive_condition_text(['仅限R阶式神参战']))
+        self.assertIsNotNone(AreaBossTask._detect_restrictive_condition_text(['不能上阵SSR式神']))
+        self.assertIsNone(AreaBossTask._detect_restrictive_condition_text(['特殊条件', '敌方速度提升20%', '治疗效果降低']))
+
+    def test_guild_activity_watchdog_windows(self):
+        # Morning 09:10: GuildActivityMonitor should be skipped
+        morning = datetime(2026, 12, 31, 9, 10, 0)
+        self.assertFalse(daily_runner.check_task_time_window('GuildActivityMonitor', now=morning)[0])
+        # Evening 19:15 on Saturday 2027-01-02: monitor, AbyssShadows, DemonRetreat all OPEN
+        sat_evening = datetime(2027, 1, 2, 19, 15, 0)
+        self.assertTrue(daily_runner.check_task_time_window('GuildActivityMonitor', now=sat_evening)[0])
+        self.assertTrue(daily_runner.check_task_time_window('AbyssShadows', now=sat_evening)[0])
+        self.assertTrue(daily_runner.check_task_time_window('DemonRetreat', now=sat_evening)[0])
+        # Thursday evening: AbyssShadows & DemonRetreat closed, monitor OPEN
+        thu_evening = datetime(2026, 12, 31, 19, 15, 0)
+        self.assertTrue(daily_runner.check_task_time_window('GuildActivityMonitor', now=thu_evening)[0])
+        self.assertFalse(daily_runner.check_task_time_window('AbyssShadows', now=thu_evening)[0])
+        self.assertFalse(daily_runner.check_task_time_window('DemonRetreat', now=thu_evening)[0])
+
+    def test_demon_encounter_checkout_soul_dispatches_numeric_vs_name(self):
+        from tasks.DemonEncounter.script_task import ScriptTask as DemonTask
+
+        task = DemonTask.__new__(DemonTask)
+        task.run_switch_soul = mock.MagicMock()
+        task.run_switch_soul_by_name = mock.MagicMock()
+
+        task.checkout_soul(('3', '2'))
+        task.run_switch_soul.assert_called_once_with('3,2')
+        task.run_switch_soul_by_name.assert_not_called()
+
+        task.run_switch_soul.reset_mock()
+        task.checkout_soul(('逢魔', '通用'))
+        task.run_switch_soul_by_name.assert_called_once_with('逢魔', '通用')
+        task.run_switch_soul.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()

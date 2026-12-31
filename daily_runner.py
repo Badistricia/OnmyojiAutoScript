@@ -190,6 +190,25 @@ def check_task_time_window(task_cmd: str, config: Optional[Config] = None, now: 
             return False, '道馆 19:00-23:00 开放'
         return True, '道馆开放时段内'
 
+    if task_cmd == 'GuildActivityMonitor':
+        if hour < 19 or hour >= 22:
+            return False, '阴阳寮活动看门狗仅在 19:00-22:00 运行'
+        return True, '阴阳寮活动晚间监控时段内'
+
+    if task_cmd == 'AbyssShadows':
+        if weekday < 4:
+            return False, '狭间暗域仅周五~日开放'
+        if hour < 19 or hour >= 22:
+            return False, '狭间暗域 19:00-22:00 开放'
+        return True, '狭间暗域开放时段内'
+
+    if task_cmd == 'DemonRetreat':
+        if weekday != 5:
+            return False, '首领退治仅周六开放'
+        if hour < 19 or hour >= 22:
+            return False, '首领退治周六 19:00-22:00 开放'
+        return True, '首领退治开放时段内'
+
     return True, '全天开放'
 
 
@@ -343,21 +362,26 @@ def run_daily_batch(
                 del_cached_property(script, 'config')
         else:
             # Dynamic due-task loop: supports tasks calling follow-up tasks (e.g. Orochi -> TrueOrochi, Restart)
+            # Allow GuildActivityMonitor to re-run up to 3 times per evening batch so it can watch for
+            # multiple delayed guild activities (Dokan / AbyssShadows / DemonRetreat) in sequence.
             max_steps = 60
             steps = 0
+            task_run_counts: Dict[str, int] = {}
             while steps < max_steps:
                 steps += 1
                 now = datetime.now()
                 pending_due = collect_due_tasks(script.config, now=now)
                 next_cmd = None
                 for candidate in pending_due:
-                    if candidate not in executed_once:
+                    max_runs = 3 if candidate == 'GuildActivityMonitor' else 1
+                    if task_run_counts.get(candidate, 0) < max_runs:
                         next_cmd = candidate
                         break
                 if next_cmd is None:
                     logger.info('All due tasks have been processed for this batch run.')
                     break
 
+                task_run_counts[next_cmd] = task_run_counts.get(next_cmd, 0) + 1
                 executed_once.add(next_cmd)
                 rec = _execute_single_task(script, next_cmd)
                 results.append(rec)

@@ -140,7 +140,11 @@ class ScriptTask(GameUi, GeneralBattle, DemonEncounterAssets, SwitchSoul):
         """Switch only to a validated, enabled preset for today's boss."""
         target = self.resolve_soul_target() if target is None else target
         if target is not None:
-            self.run_switch_soul_by_name(*target)
+            group, team = target
+            if group.isdigit() and team.isdigit():
+                self.run_switch_soul(f'{group},{team}')
+            else:
+                self.run_switch_soul_by_name(group, team)
 
     def _preset_selection_interrupted(self) -> bool:
         """Timed preparation can end while the preset menu is still opening."""

@@ -340,6 +340,12 @@ class ScriptTask(GeneralBattle, GameUi, SwitchSoul, AreaBossAssets):
         dynamic_count = self._get_dynamic_boss_count()
         available = dynamic_count - boss_fought
         battle_results = self._fight_filter_bosses(available, scroll=not con.use_collect)
+        if con.use_collect and len(battle_results) < available:
+            remaining = available - len(battle_results)
+            logger.info(f'Area Boss favorites yielded {len(battle_results)}/{available}; switching to famous list for remaining {remaining}')
+            self.open_filter()
+            self.switch_to_famous()
+            battle_results.extend(self._fight_filter_bosses(remaining, scroll=True))
         # 退出
         self.go_back()
         if len(battle_results) < available or any(result is not True for result in battle_results):
@@ -441,6 +447,14 @@ class ScriptTask(GeneralBattle, GameUi, SwitchSoul, AreaBossAssets):
             self.ui_click_until_disappear(self.I_AB_CLOSE_RED, interval=3)
             return True
 
+        # 检测是否存在苛刻上阵限定词条（如至少上阵3个SR/R等），命中则关闭详情换下一个鬼王
+        restrictive = self._has_restrictive_condition()
+        if restrictive:
+            logger.warning(f'Skip Area Boss {boss_identity} due to restrictive condition: {restrictive}')
+            self._record_area_boss(boss_identity, f'skipped_condition:{restrictive}')
+            self.ui_click_until_disappear(self.I_AB_CLOSE_RED, interval=1)
+            return None
+
         # Only start a battle after the requested difficulty is confirmed.
         try:
             ready = True
@@ -465,6 +479,44 @@ class ScriptTask(GeneralBattle, GameUi, SwitchSoul, AreaBossAssets):
         self.wait_until_appear(self.I_AB_CLOSE_RED)
         self.ui_click_until_disappear(self.I_AB_CLOSE_RED, interval=1)
         return result
+
+    _RESTRICTIVE_CONDITION_RE = re.compile(
+        r'(?:至少上阵|仅限|只能上阵|必须上阵|全队|全部).{0,6}(?:SR|R|N|SSR|SP)'
+        r'|(?:[2-5]个|三|四|五).{0,3}(?:SR|R|N)(?:式神|阶)?'
+        r'|(?:不能|禁止)上阵.{0,6}(?:SSR|SP)'
+        r'|(?:最多|不超过)上阵.{0,4}[1-4]',
+        re.IGNORECASE,
+    )
+
+    @classmethod
+    def _detect_restrictive_condition_text(cls, texts: list[str]) -> str | None:
+        """Return matched restrictive team condition snippet if present, else None."""
+        joined = ' '.join(t.strip() for t in (texts or []) if t and t.strip())
+        if not joined:
+            return None
+        match = cls._RESTRICTIVE_CONDITION_RE.search(joined)
+        return match.group(0) if match else None
+
+    def _has_restrictive_condition(self) -> str | None:
+        """OCR the Area Boss detail condition panel for restrictive SR/R/N lineup requirements."""
+        image = getattr(getattr(self, 'device', None), 'image', None)
+        if image is None:
+            return None
+        try:
+            cond_ocr = RuleOcr(
+                roi=(90, 155, 480, 440),
+                area=(90, 155, 480, 440),
+                mode='Full',
+                method='Default',
+                keyword='',
+                name='ab_condition_ocr',
+            )
+            results = cond_ocr.detect_and_ocr(image)
+            texts = [r.ocr_text for r in results if getattr(r, 'ocr_text', None)]
+            return self._detect_restrictive_condition_text(texts)
+        except Exception as exc:
+            logger.warning(f'Area Boss condition OCR failed: {type(exc).__name__}')
+            return None
 
     def _defer_difficulty(self):
         """Leave an unconfirmed daily task pending without stopping the account."""
