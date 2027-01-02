@@ -214,6 +214,31 @@ class TestDailyRunner(unittest.TestCase):
         task.run_switch_soul_by_name.assert_called_once_with('逢魔', '通用')
         task.run_switch_soul.assert_not_called()
 
+    def test_switch_preset_team_aborts_when_battle_already_started(self):
+        from tasks.Component.GeneralBattle.general_battle import GeneralBattle
+
+        gb = GeneralBattle.__new__(GeneralBattle)
+        gb.device = mock.MagicMock(image=object())
+        gb.screenshot = mock.MagicMock()
+        gb.appear = mock.MagicMock(return_value=False)
+        gb.appear_then_click = mock.MagicMock(return_value=False)
+        gb.ocr_appear = mock.MagicMock(return_value=False)
+        gb.click = mock.MagicMock()
+        gb.O_PRESET = mock.MagicMock(keyword='预')
+
+        # Case 1: in real battle & accidentally toggled to 手动 -> clicks back to 自动 and returns
+        gb.is_in_real_battle = mock.MagicMock(return_value=True)
+        gb.O_PRESET.ocr.return_value = '手动'
+        gb.switch_preset_team(enable=True, preset_group=1, preset_team=4)
+        gb.click.assert_called_once_with(gb.O_PRESET, interval=0.5)
+
+        # Case 2: battle started (corner shows 自动) even before battle_info appears -> exits without clicking
+        gb.click.reset_mock()
+        gb.is_in_real_battle = mock.MagicMock(return_value=False)
+        gb.O_PRESET.ocr.return_value = '自动'
+        gb.switch_preset_team(enable=True, preset_group=1, preset_team=4)
+        gb.click.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -510,11 +510,26 @@ class GeneralBattle(BattleWait, GeneralBuff):
             # 首个队伍没有满足5个式神，未出现预设按钮的情况下跳出循环
             if self.appear(self.I_PRESENT_LESS_THAN_5):
                 break
+            if self.is_in_real_battle(False):
+                logger.warning("Battle already started while waiting for preset panel; abort preset switch")
+                corner_text = str(self.O_PRESET.ocr(self.device.image) or "")
+                if "手动" in corner_text:
+                    logger.warning("Bottom-left switched to 手动 during race; clicking back to 自动")
+                    self.click(self.O_PRESET, interval=0.5)
+                return None
             if self.appear_then_click(self.I_PRESET, threshold=0.8, interval=1):
                 continue
             if self.appear_then_click(self.I_PRESET_WIT_NUMBER, threshold=0.8, interval=1):
                 continue
-            if self.ocr_appear(self.O_PRESET):
+            corner_text = str(self.O_PRESET.ocr(self.device.image) or "")
+            if "手动" in corner_text:
+                logger.warning("Detected 手动 at preset slot (battle started); clicking back to 自动 and aborting preset switch")
+                self.click(self.O_PRESET, interval=0.5)
+                return None
+            if "自动" in corner_text:
+                logger.warning("Detected 自动 at preset slot (battle started); aborting preset switch")
+                return None
+            if self.O_PRESET.keyword and self.O_PRESET.keyword in corner_text:
                 self.click(self.O_PRESET, interval=1)
                 continue
             if self.ocr_appear(self.O_PRESET_FULL):
